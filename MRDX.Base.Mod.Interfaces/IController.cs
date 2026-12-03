@@ -28,6 +28,16 @@ public interface IInput
     ///     Contains the currently pressed buttons at any point.
     /// </summary>
     ButtonFlags Buttons { get; set; }
+
+    /// <summary>
+    ///     Buttons that went down this frame.
+    /// </summary>
+    ButtonFlags Pressed { get; }
+
+    /// <summary>
+    ///     Buttons that went up this frame.
+    /// </summary>
+    ButtonFlags Released { get; }
 }
 
 public interface IController
