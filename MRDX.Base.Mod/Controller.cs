@@ -35,7 +35,7 @@ public class Controller : IController
         _hook?.OriginalFunction();
 
         _currentCache = Current.Buttons;
-        var read = new ReadonlyInput(_currentCache);
+        var read = new ReadonlyInput(_currentCache, Current.Pressed, Current.Released);
 
         if (_currentCache != _previousCache) InputChanged?.Invoke(ref _input);
 
@@ -57,14 +57,24 @@ internal class Input : BaseObject<Input>, IInput
         get => (ButtonFlags)Read<ushort>();
         set => Write((ushort)value);
     }
+
+    [BaseOffset(BaseGame.Mr2, Region.Us, 0x3723B2)]
+    public ButtonFlags Pressed => (ButtonFlags)Read<ushort>();
+
+    [BaseOffset(BaseGame.Mr2, Region.Us, 0x3723B4)]
+    public ButtonFlags Released => (ButtonFlags)Read<ushort>();
 }
 
 internal class ReadonlyInput : IInput
 {
-    public ReadonlyInput(ButtonFlags buttons)
+    public ReadonlyInput(ButtonFlags buttons, ButtonFlags pressed, ButtonFlags released)
     {
         Buttons = buttons;
+        Pressed = pressed;
+        Released = released;
     }
 
     public ButtonFlags Buttons { get; set; }
+    public ButtonFlags Pressed { get; }
+    public ButtonFlags Released { get; }
 }
