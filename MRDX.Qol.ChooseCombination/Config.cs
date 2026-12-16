@@ -1,10 +1,19 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using MRDX.Qol.ChooseCombination.Template.Configuration;
 
 namespace MRDX.Qol.ChooseCombination;
 
 public class Config : Configurable<Config>
 {
+    [DisplayName("Highlight selected result")]
+    [Description("On - Highlights selected result in combination list. Off - Use the logger to determine the selected result")]
+    [DefaultValue(true)]
+    public bool HighlightResult { get; set; } = true;
+
+    [DisplayName("Play selection sound")]
+    [Description("Plays a sound when moving through choices")]
+    [DefaultValue(true)]
+    public bool PlayMoveSound { get; set; } = true;
 }
 
 /// <summary>
