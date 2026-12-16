@@ -1,4 +1,5 @@
-﻿using System.Drawing;
+using System.Diagnostics;
+using System.Drawing;
 using MRDX.Base.Mod.Interfaces;
 using MRDX.Qol.ChooseCombination.Template;
 using Reloaded.Hooks.Definitions;
@@ -7,6 +8,7 @@ using Reloaded.Memory.Sources;
 using Reloaded.Mod.Interfaces;
 using CallingConventions = Reloaded.Hooks.Definitions.X86.CallingConventions;
 using Reloaded.Hooks.Definitions.Enums;
+using System.Runtime.InteropServices;
 
 namespace MRDX.Qol.ChooseCombination;
 
@@ -21,15 +23,20 @@ public class Mod : ModBase // <= Do not Remove.
     [Function(CallingConventions.MicrosoftThiscall)]
     public delegate void DrawCombinationList(nint self);
 
-    [HookDef( BaseGame.Mr2, Region.Us, "55 8B EC 81 EC D0 00 00 00 A1 ?? ?? ?? ?? 33 C5 89 45 ?? A1 ?? ?? ?? ?? 56" )]
-    [Function( CallingConventions.Fastcall)]
+    [HookDef(BaseGame.Mr2, Region.Us, "55 8B EC 81 EC D0 00 00 00 A1 ?? ?? ?? ?? 33 C5 89 45 ?? A1 ?? ?? ?? ?? 56" )]
+    [Function(CallingConventions.Fastcall)]
     public delegate void CombinationListAddress (nuint self);
 
     // Selected combination result is stored here (main, sub, percent chance). Changing the values here will change the outcome
-    [HookDef( BaseGame.Mr2, Region.Us, "53 56 8B D9 33 F6 57 8D BB ?? ?? ?? ??" )]
-    [Function( CallingConventions.Fastcall)]
-    public delegate void SelectResult (nuint self);
+    [HookDef(BaseGame.Mr2, Region.Us, "53 56 8B D9 33 F6 57 8D BB ?? ?? ?? ??" )]
+    [Function(CallingConventions.Fastcall)]
+    public delegate void SelectedResult (nuint self);
 	
+	[HookDef(BaseGame.Mr2, Region.Us,
+    "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 20 56 A1 ?? ?? ?? ?? 33 C5 50 8D 45 F4 64 A3 00 00 00 00 8B F1 8B 45 08 56 C7 45 D8 01 00 00 00 89 45 DC")]
+    [Function(CallingConventions.MicrosoftThiscall)]
+    public delegate void PlaySound(nint self, int soundId, int unused1, int unused2);
+
     /// <summary>
     ///     Provides access to the Reloaded.Hooks API.
     /// </summary>
@@ -60,11 +67,17 @@ public class Mod : ModBase // <= Do not Remove.
 	private IHook<DrawCombinationList>? _listHook;
     private IHook<DrawTextToScreen>? _textHook;
     private IHook<CombinationListAddress> _listAddress;
-    private IHook<SelectResult> _resultHook;
+    private IHook<SelectedResult> _resultHook;
+    private PlaySound? _playSound;
 	private bool _drawingList;
     private nuint _combinationListAddress;
     private int _selectedIndex = -1;
     private int _page = -1;
+    private bool _highlightResult;
+    private nint _dimTextColor;
+    private bool _playMoveSound;
+    public static nuint _address_game;
+    private nint _soundManager;
 
     public Mod(ModContext context)
     {
@@ -72,6 +85,14 @@ public class Mod : ModBase // <= Do not Remove.
         _hooks = context.Hooks;
         _logger = context.Logger;
         _owner = context.Owner;
+        _modConfig = context.ModConfig;
+        _highlightResult = context.Configuration.HighlightResult;
+        _playMoveSound = context.Configuration.PlayMoveSound;
+        
+        var thisProcess = Process.GetCurrentProcess();
+        var module = thisProcess.MainModule!;
+        var exeBaseAddress = module.BaseAddress.ToInt64();
+        _address_game = (nuint) exeBaseAddress;
 
         _modLoader.GetController<IHooks>().TryGetTarget(out var hooks);
         if (hooks == null)
@@ -83,13 +104,21 @@ public class Mod : ModBase // <= Do not Remove.
         _input = _modLoader.GetController<IController>();
         hooks.AddHook<CombinationListAddress>( GetCombinationListAddress )
             .ContinueWith( result => _listAddress = result.Result );
-        hooks.AddHook<SelectResult>(ForceResult)
+        hooks.AddHook<SelectedResult>(ForceOutcome)
             .ContinueWith(result => _resultHook = result.Result);
         hooks.AddHook<DrawCombinationList>(ListCombination)
             .ContinueWith(result => _listHook = result.Result);
 		hooks.AddHook<DrawTextToScreen>(DrawBreedText)
             .ContinueWith(result => _textHook = result.Result);
+        hooks.CreateWrapper<PlaySound>()
+            .ContinueWith(result => _playSound = result.Result);
 
+        // Allocate memory for dim text color and set its value (for color pointer in DrawBreedText)
+        _dimTextColor = Marshal.AllocHGlobal(4);
+            Marshal.WriteInt32(_dimTextColor, 0x606060);
+
+        // Get sound manager address
+        _soundManager = (nint)(_address_game + 0x01D04CCC);
     }
 
 
@@ -102,11 +131,18 @@ public class Mod : ModBase // <= Do not Remove.
 #pragma warning restore CS8618
 
     #endregion
-	
+
+    public override void ConfigurationUpdated(Config configuration)
+    {
+        _highlightResult = configuration.HighlightResult;
+        _playMoveSound = configuration.PlayMoveSound;
+    }
 	private void ListCombination(nint self)
 	{   
         var previousSelection = _selectedIndex;
         CheckSelection(self);
+
+        // Check if left or right buttons are pressed
         IController? controller = null;
         _input?.TryGetTarget(out controller);
         if (controller != null && (controller.Current.Pressed & ButtonFlags.DpadLeft) != 0)
@@ -116,6 +152,41 @@ public class Mod : ModBase // <= Do not Remove.
         if (controller != null && (controller.Current.Pressed & ButtonFlags.DpadRight) != 0)
         {
             MoveSelection(1); // Move down the list
+        }
+
+        // Check if mouse is clicked
+        Memory.Instance.Read( (nuint.Add(_address_game, 0x1D0314C)), out byte mouseFlag);
+        if ( (mouseFlag & 4) != 0)
+        {   
+            // Get x and y coordinates of the mouse click
+            byte[] mouseX = new byte[ 2 ];
+            byte[] mouseY = new byte[ 2 ];
+            Memory.Instance.ReadRaw( nuint.Add(_address_game, 0x1D03150), out mouseX, 2);
+            Memory.Instance.ReadRaw( nuint.Add(_address_game, 0x1D03152), out mouseY, 2);
+            int x = mouseX[ 0 ] + (mouseX[ 1 ] << 8);
+            int y = mouseY[ 0 ] + (mouseY[ 1 ] << 8);
+            // Make sure coordinates are in range of combination list
+            if (x>=147 && x<=304 && y>=22 && y<=144)
+            {
+                // Make sure page arrow is not clicked
+                if (!(y>=72 && y<=112 && ((x<=156 && _page==1) || (x>=290 && _page==0))))
+                {
+                    // Select combination based on mouse click position
+                    var row = (y - 22) / 18;
+                    if (row > 6) { row = 6; }
+                    var index = _page * 7 + row;
+                    if (_selectedIndex!=index && ValidSelection(index))
+                    {
+                        if (_playMoveSound)
+                        {
+                            _playSound?.Invoke(_soundManager, 0, 0, 0);
+                        }
+                        _selectedIndex = index;
+                        LogSelectedResult();
+                    }
+                }
+
+            }
         }
 
         // Mark that the list is being drawn, so the DrawBreedText function applies custom coloring to the list items
@@ -170,13 +241,17 @@ public class Mod : ModBase // <= Do not Remove.
         for (var i = 0; i < 7; i++)
         {
             // Move down or up the list
-            row = row + direction;
+            row += direction;
             // Don't allow the row to go past the top or bottom of the list
             if (row >=0 && row < 7)
             {
                 var nextIndex = _page * 7 + row;
                 if (ValidSelection(nextIndex))
                 {
+                    if (_playMoveSound)
+                    {
+                        _playSound?.Invoke(_soundManager, 0, 0, 0);
+                    }
                     _selectedIndex = nextIndex;
                     LogSelectedResult();
                     return;
@@ -187,15 +262,18 @@ public class Mod : ModBase // <= Do not Remove.
 
     private int DrawBreedText(uint x, ushort y, nint textPtr, int textParams, nint colorPtr)
     {   
-        // List renderer at MF2.exe+119FB0
-        // At MF2.exe+11A169, x = 12 for each result name
-        // At MF2.exe+11A16E, it calculates y = -99 + 18 × row, where row is 0–6.
-        var rowY = (short)y + 99;
-        if (_drawingList && x == 12 && rowY >= 0 && rowY % 18 == 0 && rowY / 18 < 7)
+        if (_highlightResult)
         {
-            // Dim every color except for the selected one
-            if (_selectedIndex != _page * 7 + rowY / 18)
-                colorPtr = 0x787878;
+            // List renderer at MF2.exe+119FB0
+            // At MF2.exe+11A169, x = 12 for each result name
+            // At MF2.exe+11A16E, it calculates y = -99 + 18 × row, where row is 0–6.
+            var rowY = (short)y + 99;
+            if (_drawingList && x == 12 && rowY >= 0 && rowY % 18 == 0 && rowY / 18 < 7)
+            {
+                // Dim every color except for the selected one
+                if (_selectedIndex != _page * 7 + rowY / 18)
+                    colorPtr = _dimTextColor;
+            }
         }
 
         return _textHook!.OriginalFunction(x, y, textPtr, textParams, colorPtr);
@@ -208,7 +286,7 @@ public class Mod : ModBase // <= Do not Remove.
         // Reset selected result when combination list is made
         _selectedIndex = -1;
     }
-    private void ForceResult ( nuint self ) {
+    private void ForceOutcome ( nuint self ) {
         if (_selectedIndex>=0)
         {
             var cAddr = _combinationListAddress + ( (nuint) _selectedIndex * 12 );
