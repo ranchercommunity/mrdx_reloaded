@@ -6,7 +6,7 @@ Split-Path $MyInvocation.MyCommand.Path | Push-Location
 
 # Name of interface mod, version
 # These are kinda hard coded into the publish script for now.
-$BaseModInterfaceVersion = "1.2.2"
+$BaseModInterfaceVersion = "1.2.3"
 $InterfaceVersions = @{
     BaseExtractDataBinInterface = "1.1.6";
     BaseModInterfaces = $BaseModInterfaceVersion
@@ -30,7 +30,8 @@ $AllProjects = @(
     @("MRDX.Qol.SkipDrillAnim", "1.3.4", $false),
     @("MRDX.Qol.TurboInput", "1.0.7", $false),
     @("MRDX.Ui.AdditionalMonsterInfo", "0.1.0", $false),
-    @("MRDX.Ui.RawTechValues", "1.0.10", $false)
+    @("MRDX.Ui.RawTechValues", "1.0.10", $false),
+    @("MRDX.Qol.ChooseCombination", "0.1.0", $false)
 )
 
 Write-Output "Starting Publish All"

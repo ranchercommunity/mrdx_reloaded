@@ -1,0 +1,36 @@
+{
+  "ModId": "MRDX.Qol.ChooseCombination",
+  "ModName": "Choose Combination",
+  "ModAuthor": "teawch",
+  "ModVersion": "{{ MOD_VERSION }}",
+  "ModDescription": "Choose a combination result before combining using the L, R, L1, and R1 buttons instead of reloading for the desired result",
+  "ModDll": "MRDX.Qol.ChooseCombination.dll",
+  "ModIcon": "Preview.png",
+  "ModR2RManagedDll32": "x86/MRDX.Qol.ChooseCombination.dll",
+  "ModR2RManagedDll64": "x64/MRDX.Qol.ChooseCombination.dll",
+  "ModNativeDll32": "",
+  "ModNativeDll64": "",
+  "Tags": [],
+  "CanUnload": false,
+  "HasExports": false,
+  "IsLibrary": false,
+  "ReleaseMetadataFileName": "MRDX.Qol.ChooseCombination.ReleaseMetadata.json",
+  "PluginData": {
+    "GitHubRelease": {
+      "UserName": "ranchercommunity",
+      "RepositoryName": "mrdx_reloaded",
+      "UseReleaseTag": false,
+      "AssetFileName": "Mod.zip"
+    }
+  },
+  "IsUniversalMod": false,
+  "ModDependencies": [
+    "reloaded.sharedlib.hooks",
+    "MRDX.Base.Mod"
+  ],
+  "OptionalDependencies": [],
+  "SupportedAppId": [
+    "mf2.exe"
+  ],
+  "ProjectUrl": "https://github.com/ranchercommunity/mrdx_reloaded"
+}
